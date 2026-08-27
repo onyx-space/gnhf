@@ -64,6 +64,10 @@ Build-time defaults are injected via `tsdown.config.ts`'s `define` from `GNHF_UM
 - Error paths matter - `debug-log.ts` writes JSONL lifecycle events to `.gnhf/runs/<id>/gnhf.log` with full `error.cause` chains. Prefer `appendDebugLog("category:event", {...})` over ad-hoc logging.
 - No em dashes ("-"). No auto-added Claude co-author lines in commits.
 
+## Raising PRs
+
+PRs in this repo are routed through `pr-axi`: `pr-axi raise` opens a same-repo PR (onyx-space/gnhf), `pr-axi raise --upstream` opens a PR to the parent (kunchenguid/gnhf) via a transient fork switch. See `~/.agents/skills/pr-axi/SKILL.md`.
+
 ## Maintaining this file
 
 Keep this file for knowledge useful to almost every future agent session in this project.
