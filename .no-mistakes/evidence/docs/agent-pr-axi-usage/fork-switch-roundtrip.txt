@@ -1,0 +1,19 @@
+Manual round-trip of the exact gitops.ts operations (backupLayout -> set origin=parent + add fork remote -> restoreLayout).
+BEFORE (self layout):
+no-mistakes	/tmp/pr-axi-fs-demo2/gate.git (fetch)
+no-mistakes	/tmp/pr-axi-fs-demo2/gate.git (push)
+origin	https://github.com/onyx-space/gnhf.git (fetch)
+origin	https://github.com/onyx-space/gnhf.git (push)
+DURING upstream raise (origin=parent, fork remote):
+fork	https://github.com/onyx-space/gnhf.git (fetch)
+fork	https://github.com/onyx-space/gnhf.git (push)
+no-mistakes	/tmp/pr-axi-fs-demo2/gate.git (fetch)
+no-mistakes	/tmp/pr-axi-fs-demo2/gate.git (push)
+origin	https://github.com/kunchenguid/gnhf.git (fetch)
+origin	https://github.com/kunchenguid/gnhf.git (push)
+AFTER (restored):
+no-mistakes	/tmp/pr-axi-fs-demo2/gate.git (fetch)
+no-mistakes	/tmp/pr-axi-fs-demo2/gate.git (push)
+origin	https://github.com/onyx-space/gnhf.git (fetch)
+origin	https://github.com/onyx-space/gnhf.git (push)
+ROUNDTRIP-OK

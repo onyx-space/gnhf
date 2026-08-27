@@ -1,0 +1,12 @@
+
+ RUN  v3.2.7 /Users/onyx/code/pr-axi
+
+ ✓ test/upstream.test.ts (2 tests) 15052ms
+   ✓ withUpstream transient switch > restores self layout and a self-mode gate after upstream raise  12699ms
+   ✓ withUpstream transient switch > restores self layout even when the inner fn throws  2352ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  20:27:19
+   Duration  15.30s (transform 29ms, setup 0ms, collect 34ms, tests 15.05s, environment 0ms, prepare 33ms)
+

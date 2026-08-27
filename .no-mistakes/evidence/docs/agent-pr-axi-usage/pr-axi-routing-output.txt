@@ -1,0 +1,36 @@
+> cd /Users/onyx/code/gnhf && pr-axi doctor
+check: git-repo
+status: pass
+detail: ok
+check: email
+status: pass
+detail: onyx-space@users.noreply.github.com
+check: gate
+status: pass
+detail: initialized + gate present
+check: no-mistakes
+status: pass
+detail: "no-mistakes version v1.57.0 (0fcbbff) 2026-08-22T05:14:30Z"
+check: gh-axi
+status: pass
+detail: 0.1.30
+check: shallow
+status: pass
+detail: full clone
+check: urls
+status: pass
+detail: "fork=https://github.com/onyx-space/gnhf.git parent=https://github.com/kunchenguid/gnhf.git"
+summary: all checks passed
+
+> pr-axi target show
+mode: self
+origin: "https://github.com/onyx-space/gnhf.git"
+upstream: (none)
+fork: (none)
+gate: present
+
+> pr-axi url get fork / pr-axi url get parent
+key: fork
+url: "https://github.com/onyx-space/gnhf.git"
+key: parent
+url: "https://github.com/kunchenguid/gnhf.git"
