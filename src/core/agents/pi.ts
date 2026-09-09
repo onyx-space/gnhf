@@ -169,6 +169,9 @@ function roleOf(message: unknown): string | undefined {
 function textFromContentBlock(block: unknown): string | null {
   if (typeof block === "string") return block;
   if (!isRecord(block)) return null;
+  // pi 有时把最终 JSON 放在 textOriginal（干净 JSON），而 text 被 wrap 成 ```yaml fence。
+  // 优先取 textOriginal（无 fence 的纯 JSON），fallback 到 text。
+  if (typeof block.textOriginal === "string") return block.textOriginal;
   if (typeof block.text === "string") return block.text;
   if (typeof block.content === "string") return block.content;
   return null;
