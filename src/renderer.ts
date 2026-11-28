@@ -156,6 +156,8 @@ export function renderStatsCells(
   tokensEstimated = false,
   cacheReadTokens = 0,
   cacheCreationTokens = 0,
+  completedIterations?: number,
+  maxIterations?: number,
 ): Cell[] {
   const totalTokens = getTotalTokenCount(
     inputTokens,
@@ -163,31 +165,43 @@ export function renderStatsCells(
     cacheReadTokens,
     cacheCreationTokens,
   );
-  const separator = [
-    ...textToCells(" ", "normal"),
-    ...textToCells("\u00b7", "dim"),
-    ...textToCells(" ", "normal"),
+  const tokenCounts = [
+    [totalTokens, "total", "Σ"],
+    [inputTokens, "in", "↓"],
+    [outputTokens, "out", "↑"],
+  ] as const;
+  const leadingSegments = [
+    textToCells(elapsed, "bold"),
+    ...(maxIterations !== undefined
+      ? [textToCells(`${completedIterations ?? 0}/${maxIterations}`, "normal")]
+      : []),
   ];
-  return [
-    ...textToCells(elapsed, "bold"),
-    ...separator,
-    ...textToCells(
-      formatTokenCount(totalTokens, "total", tokensEstimated),
-      "normal",
-    ),
-    ...separator,
-    ...textToCells(
-      formatTokenCount(inputTokens, "in", tokensEstimated),
-      "normal",
-    ),
-    ...separator,
-    ...textToCells(
-      formatTokenCount(outputTokens, "out", tokensEstimated),
-      "normal",
-    ),
-    ...separator,
-    ...textToCells(formatCommitCount(commitCount), "normal"),
-  ];
+  const tokenSegments = tokenCounts.map(([count, direction]) =>
+    textToCells(formatTokenCount(count, direction, tokensEstimated), "normal"),
+  );
+  const commits = textToCells(formatCommitCount(commitCount), "normal");
+  const segments = [...leadingSegments, ...tokenSegments, commits];
+  const paddedWidth =
+    segments.reduce((width, segment) => width + segment.length, 0) +
+    (segments.length - 1) * 3;
+  if (paddedWidth - (segments.length - 1) * 2 > CONTENT_WIDTH) {
+    segments.splice(
+      leadingSegments.length,
+      tokenSegments.length,
+      ...tokenCounts.map(([count, , label]) =>
+        textToCells(
+          `${label}${tokensEstimated ? "~" : ""}${formatTokens(count)}`,
+          "normal",
+        ),
+      ),
+    );
+  }
+  const padding =
+    paddedWidth <= CONTENT_WIDTH ? textToCells(" ", "normal") : [];
+  const separator = [...padding, ...textToCells("\u00b7", "dim"), ...padding];
+  return segments.flatMap((segment, index) =>
+    index === 0 ? segment : [...separator, ...segment],
+  );
 }
 
 export function renderAgentMessageCells(
@@ -228,17 +242,27 @@ export function renderMoonStripCells(
   iterations: { success: boolean }[],
   isRunning: boolean,
   now: number,
+  contentWidth = CONTENT_WIDTH,
 ): Cell[][] {
+  // Moon glyphs are two columns wide; a single column falls back to ASCII.
+  const narrow = contentWidth < 2;
   const moons: string[] = iterations.map((iter) =>
-    getMoonPhase(iter.success ? "success" : "fail"),
+    narrow
+      ? iter.success
+        ? "O"
+        : "."
+      : getMoonPhase(iter.success ? "success" : "fail"),
   );
   if (isRunning) {
-    moons.push(getMoonPhase("active", now, MOON_PHASE_PERIOD));
+    moons.push(narrow ? "o" : getMoonPhase("active", now, MOON_PHASE_PERIOD));
   }
   if (moons.length === 0) return [[]];
+  const moonsPerRow = narrow
+    ? 1
+    : Math.max(1, Math.min(MOONS_PER_ROW, Math.floor(contentWidth / 2)));
   const rows: Cell[][] = [];
-  for (let i = 0; i < moons.length; i += MOONS_PER_ROW) {
-    const slice = moons.slice(i, i + MOONS_PER_ROW);
+  for (let i = 0; i < moons.length; i += moonsPerRow) {
+    const slice = moons.slice(i, i + moonsPerRow);
     const cells: Cell[] = [];
     for (const moon of slice) {
       cells.push(...textToCells(moon, "normal"));
@@ -262,6 +286,8 @@ export function renderStats(
   tokensEstimated = false,
   cacheReadTokens = 0,
   cacheCreationTokens = 0,
+  completedIterations?: number,
+  maxIterations?: number,
 ): string {
   return rowToString(
     renderStatsCells(
@@ -272,6 +298,8 @@ export function renderStats(
       tokensEstimated,
       cacheReadTokens,
       cacheCreationTokens,
+      completedIterations,
+      maxIterations,
     ),
   );
 }
@@ -290,8 +318,11 @@ export function renderMoonStrip(
   iterations: { success: boolean }[],
   isRunning: boolean,
   now: number,
+  contentWidth?: number,
 ): string[] {
-  return renderMoonStripCells(iterations, isRunning, now).map(rowToString);
+  return renderMoonStripCells(iterations, isRunning, now, contentWidth).map(
+    rowToString,
+  );
 }
 
 // ── Star rendering (cell-based) ─────────────────────────────
@@ -509,9 +540,15 @@ export function buildContentCells(
   elapsed: string,
   now: number,
   availableHeight?: number,
+  contentWidth = CONTENT_WIDTH,
 ): Cell[][] {
   const isRunning = state.status === "running" || state.status === "waiting";
-  const moonRows = renderMoonStripCells(state.iterations, isRunning, now);
+  const moonRows = renderMoonStripCells(
+    state.iterations,
+    isRunning,
+    now,
+    contentWidth,
+  );
   const maxRows = availableHeight ?? Infinity;
   if (maxRows <= 0) return [];
 
@@ -538,6 +575,8 @@ export function buildContentCells(
         state.tokensEstimated,
         state.totalCacheReadTokens,
         state.totalCacheCreationTokens,
+        state.completedIterations,
+        state.maxIterations,
       ),
     ] as Cell[][],
     agent: [
@@ -617,6 +656,7 @@ export function buildFrameCells(
   const elapsed = formatElapsed(now - state.startTime.getTime());
   const reservedBottomRows = 2;
   const availableHeight = Math.max(0, terminalHeight - reservedBottomRows);
+  const contentWidth = Math.max(1, Math.min(CONTENT_WIDTH, terminalWidth));
   const contentRows = buildContentCells(
     prompt,
     agentName,
@@ -624,6 +664,7 @@ export function buildFrameCells(
     elapsed,
     now,
     availableHeight,
+    contentWidth,
   );
 
   while (contentRows.length < Math.min(BASE_CONTENT_ROWS, availableHeight)) {
@@ -651,10 +692,7 @@ export function buildFrameCells(
     maxMeteorStartRow,
   );
 
-  const sideWidth = Math.max(
-    0,
-    Math.floor((terminalWidth - CONTENT_WIDTH) / 2),
-  );
+  const sideWidth = Math.max(0, Math.floor((terminalWidth - contentWidth) / 2));
 
   const frame: Cell[][] = [];
 
@@ -673,7 +711,7 @@ export function buildFrameCells(
       sideWidth,
       now,
     );
-    const center = centerLineCells(contentRows[i], CONTENT_WIDTH);
+    const center = centerLineCells(contentRows[i], contentWidth);
     const right = renderSideStarsCells(
       sideStars,
       visibleSideMeteors,
@@ -764,7 +802,7 @@ export class Renderer {
   private prevCells: Cell[][] = [];
   private prevTitle: string | null = null;
   private titleSaved = false;
-  private isFirstFrame = true;
+  private needsFullRedraw = true;
   private seedTop: number;
   private seedBottom: number;
   private seedSide: number;
@@ -775,6 +813,10 @@ export class Renderer {
   };
   private readonly handleStopped = () => {
     this.stop("stopped");
+  };
+  private readonly handleResize = () => {
+    // A resize can return to the cached dimensions before the next tick.
+    this.needsFullRedraw = true;
   };
 
   constructor(
@@ -805,6 +847,7 @@ export class Renderer {
     this.orchestrator.on("state", this.handleState);
 
     this.orchestrator.on("stopped", this.handleStopped);
+    process.on("SIGWINCH", this.handleResize);
 
     if (process.stdin.isTTY) {
       process.stdin.setRawMode(true);
@@ -827,6 +870,7 @@ export class Renderer {
     }
     this.orchestrator.off("state", this.handleState);
     this.orchestrator.off("stopped", this.handleStopped);
+    process.off("SIGWINCH", this.handleResize);
     if (process.stdin.isTTY) {
       process.stdin.setRawMode(false);
       process.stdin.pause();
@@ -928,9 +972,9 @@ export class Renderer {
       this.sideMeteors,
     );
 
-    if (this.isFirstFrame || resized) {
+    if (this.needsFullRedraw || resized) {
       process.stdout.write("\x1b[H" + nextCells.map(rowToString).join("\n"));
-      this.isFirstFrame = false;
+      this.needsFullRedraw = false;
     } else {
       const changes = diffFrames(this.prevCells, nextCells);
       if (changes.length > 0) {

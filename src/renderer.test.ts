@@ -8,6 +8,7 @@ import {
   renderStats,
   renderAgentMessage,
   renderMoonStrip,
+  renderMoonStripCells,
   renderStarFieldLines,
   buildFrame,
   buildFrameCells,
@@ -15,6 +16,7 @@ import {
   generateSideMeteorShower,
 } from "./renderer.js";
 import { rowToString } from "./renderer-diff.js";
+import { MockOrchestrator } from "./mock-orchestrator.js";
 import type {
   IterationRecord,
   Orchestrator,
@@ -80,6 +82,114 @@ describe("renderStats", () => {
     const line = stripAnsi(renderStats("00:00:00", 0, 0, 0));
     expect(line).not.toContain("iteration");
   });
+
+  it("places finished iterations between the timer and token counts when capped", () => {
+    const line = stripAnsi(
+      renderStats("01:23:45", 12400, 8200, 12, false, 0, 0, 2, 9),
+    );
+    expect(line).toBe(
+      "01:23:45 · 2/9 · 21K total · 12K in · 8K out · 12 commits",
+    );
+  });
+
+  it("omits the cap when max iterations is unset", () => {
+    const line = stripAnsi(
+      renderStats("01:23:45", 12400, 8200, 12, false, 0, 0, 2),
+    );
+    expect(line).toBe("01:23:45 · 21K total · 12K in · 8K out · 12 commits");
+  });
+
+  it("keeps a capped high-token stats row within the content width", () => {
+    const plain = stripAnsi(
+      renderStats("08:07:17", 87_300_000, 860_000, 11, false, 0, 0, 2, 9),
+    );
+
+    expect(plain).toBe(
+      "08:07:17 · 2/9 · 88.2M total · 87.3M in · 860K out · 11 commits",
+    );
+    expect(plain.length).toBeLessThanOrEqual(63);
+  });
+
+  it.each([false, true])(
+    "preserves every stat with multi-digit progress (estimated: %s)",
+    (estimated) => {
+      const prefix = estimated ? "~" : "";
+      for (const [completed, cap, commits] of [
+        [12, 20, 11],
+        [99, 100, 99],
+        [999, 1000, 999],
+      ]) {
+        const plain = stripAnsi(
+          renderStats(
+            "08:07:17",
+            87_300_000,
+            860_000,
+            commits,
+            estimated,
+            0,
+            0,
+            completed,
+            cap,
+          ),
+        );
+
+        expect(plain.length).toBeLessThanOrEqual(63);
+        expect(plain).toBe(
+          `08:07:17·${completed}/${cap}·${prefix}88.2M total·${prefix}87.3M in·${prefix}860K out·${commits} commits`,
+        );
+      }
+    },
+  );
+
+  it("budgets estimated totals including cache tokens and preserves styles", () => {
+    const cells = renderer.renderStatsCells(
+      "08:07:17",
+      860_000,
+      87_300_000,
+      1,
+      true,
+      50_000_000,
+      40_000_000,
+      99,
+      1000,
+    );
+
+    expect(cells.length).toBeLessThanOrEqual(63);
+    expect(stripAnsi(rowToString(cells))).toBe(
+      "08:07:17·99/1000·~178.2M total·~860K in·~87.3M out·1 commit",
+    );
+    expect(cells.slice(0, 8).every((cell) => cell.style === "bold")).toBe(true);
+    expect(
+      cells
+        .filter((cell) => cell.char === "·")
+        .every((cell) => cell.style === "dim"),
+    ).toBe(true);
+  });
+
+  it.each([false, true])(
+    "keeps all values when progress needs compact token labels (estimated: %s)",
+    (estimated) => {
+      const prefix = estimated ? "~" : "";
+      const plain = stripAnsi(
+        renderStats(
+          "108:07:17",
+          876_500_000,
+          123_400_000,
+          9999,
+          estimated,
+          0,
+          0,
+          9999,
+          10000,
+        ),
+      );
+
+      expect(plain.length).toBeLessThanOrEqual(63);
+      expect(plain).toBe(
+        `108:07:17·9999/10000·Σ${prefix}999.9M·↓${prefix}876.5M·↑${prefix}123.4M·9999 commits`,
+      );
+    },
+  );
 
   it("prefixes token counts with '~' when usage is estimated", () => {
     const plain = stripAnsi(renderStats("01:23:45", 12400, 8200, 12, true));
@@ -180,6 +290,95 @@ describe("renderAgentMessage", () => {
 });
 
 describe("renderMoonStrip", () => {
+  describe("narrow terminals", () => {
+    const iterations = Array.from({ length: 25 }, () => ({ success: true }));
+    const moonRegex = /[\u{1F311}-\u{1F318}]/gu;
+
+    it("keeps 30 moons per row at the default width", () => {
+      const rows = renderMoonStrip(iterations, true, 0);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].match(moonRegex)).toHaveLength(26);
+      const wide = renderMoonStrip(
+        Array.from({ length: 65 }, () => ({ success: true })),
+        false,
+        0,
+      );
+      expect(wide.map((r) => r.match(moonRegex)?.length)).toEqual([30, 30, 5]);
+    });
+
+    it("derives moons per row from the width and keeps the active moon last", () => {
+      const rows = renderMoonStrip(iterations, true, 0, 20);
+      expect(rows.map((r) => r.match(moonRegex)?.length)).toEqual([10, 10, 6]);
+      expect(rows[rows.length - 1].endsWith("\u{1F311}")).toBe(true);
+    });
+
+    it("shows one moon per row when only a few columns remain", () => {
+      const rows = renderMoonStrip([{ success: true }], true, 0, 3);
+      expect(rows).toHaveLength(2);
+    });
+
+    it("shows the active moon on a one-column terminal", () => {
+      const rows = renderMoonStripCells(iterations, true, 0, 1);
+      expect(rows).toHaveLength(26);
+      for (const row of rows) expect(row).toHaveLength(1);
+      expect(rowToString(rows[25])).toBe("o");
+    });
+
+    it.each([1, 20])(
+      "keeps the active moon in an 8-row frame at %i columns after 65 successes",
+      (terminalWidth) => {
+        const state = {
+          status: "running",
+          iterations: Array.from({ length: 65 }, () => ({ success: true })),
+          startTime: new Date("2026-01-01T00:00:00Z"),
+        } as unknown as OrchestratorState;
+        const cells = buildFrameCells(
+          "ship it",
+          "claude",
+          state,
+          [],
+          [],
+          [],
+          0,
+          terminalWidth,
+          8,
+        );
+
+        expect(cells).toHaveLength(8);
+        for (const row of cells)
+          expect(row.length).toBeLessThanOrEqual(terminalWidth);
+        const text = cells.map(rowToString).join("\n");
+        expect(text).toMatch(terminalWidth === 1 ? /o/ : /\u{1F311}/u);
+      },
+    );
+
+    it.each([1, 2, 5, 20, 40, 80])(
+      "keeps every frame row within %i columns and shows the active moon",
+      (terminalWidth) => {
+        const state = {
+          status: "running",
+          iterations,
+          startTime: new Date("2026-01-01T00:00:00Z"),
+        } as unknown as OrchestratorState;
+        const cells = buildFrameCells(
+          "ship it",
+          "claude",
+          state,
+          [],
+          [],
+          [],
+          0,
+          terminalWidth,
+          60,
+        );
+        for (const row of cells)
+          expect(row.length).toBeLessThanOrEqual(terminalWidth);
+        const text = cells.map(rowToString).join("\n");
+        expect(text).toMatch(terminalWidth === 1 ? /o/ : /\u{1F311}/u);
+      },
+    );
+  });
+
   it("renders full moons for successes and new moons for failures", () => {
     const iterations = [
       { success: true },
@@ -745,6 +944,95 @@ describe("buildContentCells adaptive height", () => {
     expect(rows).toHaveLength(22);
   });
 
+  it.each([1, 5, 20, 40])("preserves prompt wrapping at width %i", (width) => {
+    const prompt =
+      "Implement the requested feature and preserve existing behavior. ".repeat(
+        4,
+      );
+    const promptState = {
+      ...state,
+      iterations: [],
+      status: "stopped" as const,
+    };
+    const standard = buildContentCells(
+      prompt,
+      "claude",
+      promptState,
+      "00:01:00",
+      0,
+    );
+    const narrow = buildContentCells(
+      prompt,
+      "claude",
+      promptState,
+      "00:01:00",
+      0,
+      undefined,
+      width,
+    );
+    expect(narrow).toEqual(standard);
+  });
+
+  it("shows finished iterations between the timer and token counts", () => {
+    const text = toText(
+      buildContentCells(
+        "my prompt",
+        "claude",
+        { ...state, completedIterations: 2, maxIterations: 9 },
+        "00:01:00",
+        0,
+      ),
+    );
+    expect(text).toContain("00:01:00 · 2/9 ·");
+  });
+
+  it.each([false, true])(
+    "keeps the complete crowded stats row in the frame (estimated: %s)",
+    (estimated) => {
+      const crowdedState = {
+        ...state,
+        currentIteration: 13,
+        completedIterations: 12,
+        maxIterations: 20,
+        totalInputTokens: 87_300_000,
+        totalOutputTokens: 860_000,
+        tokensEstimated: estimated,
+        commitCount: 11,
+      };
+      const elapsed = "08:07:17";
+      const stats = buildContentCells(
+        "my prompt",
+        "claude",
+        crowdedState,
+        elapsed,
+        0,
+        1,
+      )[0];
+      const prefix = estimated ? "~" : "";
+      const expected = `08:07:17·12/20·${prefix}88.2M total·${prefix}87.3M in·${prefix}860K out·11 commits`;
+
+      expect(stats.length).toBeLessThanOrEqual(63);
+      expect(stripAnsi(rowToString(stats))).toBe(expected);
+
+      const frame = buildFrameCells(
+        "my prompt",
+        "claude",
+        crowdedState,
+        [],
+        [],
+        [],
+        state.startTime.getTime() + (8 * 3600 + 7 * 60 + 17) * 1000,
+        83,
+        30,
+      );
+      const statsLine = frame
+        .map(rowToString)
+        .map(stripAnsi)
+        .find((line) => line.includes(elapsed));
+      expect(statsLine?.trim()).toBe(expected);
+    },
+  );
+
   it("keeps the logo separated from both the eyebrow and prompt", () => {
     const lines = buildContentCells("my prompt", "claude", state, "00:01:00", 0)
       .map(rowToString)
@@ -889,12 +1177,7 @@ describe("buildContentCells adaptive height", () => {
 });
 
 describe("Renderer ctrl+c", () => {
-  async function runRendererCtrlCTest(state: OrchestratorState): Promise<{
-    onInterrupt: ReturnType<typeof vi.fn>;
-    orchestratorStop: ReturnType<typeof vi.fn>;
-    pause: typeof process.stdin.pause;
-    renderer: Renderer;
-  }> {
+  function runRendererCtrlCTest(state: OrchestratorState): void {
     vi.useFakeTimers();
     let dataHandler: ((data: Buffer) => void) | null = null;
     const onInterrupt = vi.fn();
@@ -959,13 +1242,11 @@ describe("Renderer ctrl+c", () => {
       }
       (dataHandler as unknown as (data: Buffer) => void)(Buffer.from([3]));
 
-      return {
-        onInterrupt,
-        orchestratorStop,
-        pause: process.stdin.pause,
-        renderer,
-      };
+      expect(onInterrupt).toHaveBeenCalledTimes(1);
+      expect(orchestratorStop).not.toHaveBeenCalled();
+      expect(process.stdin.pause).not.toHaveBeenCalled();
     } finally {
+      renderer.stop();
       Object.defineProperty(process.stdin, "isTTY", {
         configurable: true,
         value: originalIsTTY,
@@ -983,7 +1264,7 @@ describe("Renderer ctrl+c", () => {
     }
   }
 
-  it("delegates ctrl+c handling to the callback", async () => {
+  it("delegates ctrl+c handling to the callback", () => {
     const state: OrchestratorState = {
       status: "running",
       gracefulStopRequested: false,
@@ -1005,12 +1286,10 @@ describe("Renderer ctrl+c", () => {
       lastMessage: null,
     };
 
-    const { onInterrupt, orchestratorStop, pause } =
-      await runRendererCtrlCTest(state);
+    const listeners = process.listeners("SIGWINCH");
+    runRendererCtrlCTest(state);
 
-    expect(onInterrupt).toHaveBeenCalledTimes(1);
-    expect(orchestratorStop).not.toHaveBeenCalled();
-    expect(pause).not.toHaveBeenCalled();
+    expect(process.listeners("SIGWINCH")).toEqual(listeners);
   });
 });
 
@@ -1367,6 +1646,82 @@ describe("Renderer terminal title", () => {
       restoreStdoutTty();
       restoreStdinTty();
       stdoutWrite.mockRestore();
+    }
+  });
+});
+
+describe("Renderer resizing", () => {
+  it("redraws after a delayed SIGWINCH with unchanged dimensions", () => {
+    vi.useFakeTimers();
+    const properties = [
+      [process.stdin, "isTTY"],
+      [process.stdout, "columns"],
+      [process.stdout, "rows"],
+    ] as const;
+    const descriptors = properties.map(([target, key]) =>
+      Object.getOwnPropertyDescriptor(target, key),
+    );
+    Object.defineProperty(process.stdin, "isTTY", {
+      configurable: true,
+      value: false,
+    });
+    function setDimensions(columns: number, rows: number) {
+      Object.defineProperties(process.stdout, {
+        columns: { configurable: true, value: columns },
+        rows: { configurable: true, value: rows },
+      });
+    }
+    const listeners = process.listeners("SIGWINCH");
+    setDimensions(120, 40);
+    const stdoutWrite = vi
+      .spyOn(process.stdout, "write")
+      .mockImplementation(() => true);
+    const output = () =>
+      stdoutWrite.mock.calls.map(([chunk]) => chunk).join("");
+    const renderer = new Renderer(
+      new MockOrchestrator() as unknown as Orchestrator,
+      "ship it",
+      "codex",
+      vi.fn(),
+      { meteorFrequency: 0 },
+    );
+
+    try {
+      renderer.start();
+      expect(stripAnsi(output())).toContain("ship it");
+      stdoutWrite.mockClear();
+      vi.advanceTimersByTime(200);
+      expect(stripAnsi(output())).not.toContain("ship it");
+
+      stdoutWrite.mockClear();
+      setDimensions(40, 8);
+      setDimensions(120, 40);
+      process.emit("SIGWINCH");
+      expect(stdoutWrite).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(200);
+      expect(stripAnsi(output())).toContain("g n h f");
+      expect(stripAnsi(output())).toContain("ship it");
+
+      stdoutWrite.mockClear();
+      vi.advanceTimersByTime(200);
+      expect(stripAnsi(output())).not.toContain("ship it");
+
+      renderer.stop();
+      expect(process.listeners("SIGWINCH")).toEqual(listeners);
+      stdoutWrite.mockClear();
+      setDimensions(80, 24);
+      process.emit("SIGWINCH");
+      vi.advanceTimersByTime(200);
+      expect(stdoutWrite).not.toHaveBeenCalled();
+    } finally {
+      renderer.stop();
+      properties.forEach(([target, key], index) => {
+        const descriptor = descriptors[index];
+        if (descriptor) Object.defineProperty(target, key, descriptor);
+        else Reflect.deleteProperty(target, key);
+      });
+      stdoutWrite.mockRestore();
+      vi.useRealTimers();
     }
   });
 });

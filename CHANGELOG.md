@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.1.53](https://github.com/kunchenguid/gnhf/compare/gnhf-v0.1.52...gnhf-v0.1.53) (2026-11-16)
+
+
+### Bug Fixes
+
+* **renderer:** redraw after rapid terminal resizing ([#250](https://github.com/kunchenguid/gnhf/issues/250)) ([bfd97af](https://github.com/kunchenguid/gnhf/commit/bfd97af1f737237544d1925e983de591316547e7))
+
+## [0.1.52](https://github.com/kunchenguid/gnhf/compare/gnhf-v0.1.51...gnhf-v0.1.52) (2026-11-02)
+
+
+### Features
+
+* add --max-run-time flag to end a run after a time limit ([#247](https://github.com/kunchenguid/gnhf/issues/247)) ([f330845](https://github.com/kunchenguid/gnhf/commit/f330845edce4705b3e834de815dd1d2388539930))
+
+
+### Bug Fixes
+
+* keep iteration moons visible in narrow terminals ([#248](https://github.com/kunchenguid/gnhf/issues/248)) ([b66471f](https://github.com/kunchenguid/gnhf/commit/b66471fe70641e7d3943c8d18aaa4edaa275c84b))
+
+## [0.1.51](https://github.com/kunchenguid/gnhf/compare/gnhf-v0.1.50...gnhf-v0.1.51) (2026-10-03)
+
+
+### Bug Fixes
+
+* **agents:** recover one empty OpenCode turn and require session completion ([#233](https://github.com/kunchenguid/gnhf/issues/233)) ([bc9c9a1](https://github.com/kunchenguid/gnhf/commit/bc9c9a1f5477a5c9c2690d95ecaebbb1b79b1150))
+
+## [0.1.50](https://github.com/kunchenguid/gnhf/compare/gnhf-v0.1.49...gnhf-v0.1.50) (2026-09-25)
+
+
+### Features
+
+* **renderer:** show finished iterations against the run cap ([#236](https://github.com/kunchenguid/gnhf/issues/236)) ([b1222ad](https://github.com/kunchenguid/gnhf/commit/b1222ad3398f533ea9ae7681e72772c2975a0e1c))
+
 ## [0.1.49](https://github.com/kunchenguid/gnhf/compare/gnhf-v0.1.48...gnhf-v0.1.49) (2026-09-04)
 
 

@@ -8,6 +8,12 @@ import { createServer } from "node:http";
 import process from "node:process";
 import { setTimeout } from "node:timers";
 
+function shouldHangIteration(prompt) {
+  const hang = process.env.GNHF_MOCK_OPENCODE_HANG_ITERATION;
+  if (!hang) return false;
+  return String(prompt).includes(`This is iteration ${hang}.`);
+}
+
 function appendLog(event, details = {}) {
   const logPath = process.env.GNHF_MOCK_OPENCODE_LOG_PATH;
   if (!logPath) return;
@@ -96,38 +102,40 @@ function emitOverloadError(sessionId) {
   broadcast(event);
 }
 
-function emitCompletedEvents(sessionId, summary) {
+function emitCompletedEvents(sessionId, summary, empty = false) {
   const output = buildStructuredResponse(summary);
-  broadcast({
-    directory: "/repo",
-    payload: {
-      type: "message.part.updated",
-      properties: {
-        sessionID: sessionId,
-        part: {
-          id: "part-commentary",
-          type: "text",
-          text: "Mock agent is working.",
-          metadata: { openai: { phase: "commentary" } },
+  if (!empty) {
+    broadcast({
+      directory: "/repo",
+      payload: {
+        type: "message.part.updated",
+        properties: {
+          sessionID: sessionId,
+          part: {
+            id: "part-commentary",
+            type: "text",
+            text: "Mock agent is working.",
+            metadata: { openai: { phase: "commentary" } },
+          },
         },
       },
-    },
-  });
-  broadcast({
-    directory: "/repo",
-    payload: {
-      type: "message.part.updated",
-      properties: {
-        sessionID: sessionId,
-        part: {
-          id: "part-final",
-          type: "text",
-          text: JSON.stringify(output),
-          metadata: { openai: { phase: "final_answer" } },
+    });
+    broadcast({
+      directory: "/repo",
+      payload: {
+        type: "message.part.updated",
+        properties: {
+          sessionID: sessionId,
+          part: {
+            id: "part-final",
+            type: "text",
+            text: JSON.stringify(output),
+            metadata: { openai: { phase: "final_answer" } },
+          },
         },
       },
-    },
-  });
+    });
+  }
   broadcast({
     directory: "/repo",
     payload: {
@@ -226,7 +234,10 @@ const server = createServer(async (req, res) => {
     if (session) session.lastPrompt = String(prompt);
     appendLog("message:start", { sessionId, prompt });
 
-    if (String(prompt).includes("slow cleanup")) {
+    if (
+      String(prompt).includes("slow cleanup") ||
+      shouldHangIteration(prompt)
+    ) {
       req.on("close", () => {
         appendLog("message:closed", { sessionId });
       });
@@ -266,7 +277,10 @@ const server = createServer(async (req, res) => {
     if (session) session.lastPrompt = String(prompt);
     appendLog("message:start", { sessionId, prompt });
 
-    if (String(prompt).includes("slow cleanup")) {
+    if (
+      String(prompt).includes("slow cleanup") ||
+      shouldHangIteration(prompt)
+    ) {
       req.on("close", () => {
         appendLog("message:closed", { sessionId });
       });
@@ -282,8 +296,16 @@ const server = createServer(async (req, res) => {
       return;
     }
 
-    applyWorkspaceChange(sessionId);
-    emitCompletedEvents(sessionId, "mocked objective complete");
+    const emptyFirstTurn = process.env.GNHF_MOCK_OPENCODE_EMPTY_FIRST === "1";
+    const alwaysEmpty = process.env.GNHF_MOCK_OPENCODE_ALWAYS_EMPTY === "1";
+    const continuation = emptyFirstTurn && session?.completedEmptyTurn;
+    if (!continuation) applyWorkspaceChange(sessionId);
+    emitCompletedEvents(
+      sessionId,
+      "mocked objective complete",
+      alwaysEmpty || (emptyFirstTurn && !continuation),
+    );
+    if (emptyFirstTurn && session) session.completedEmptyTurn = true;
     res.writeHead(204);
     res.end();
     return;
